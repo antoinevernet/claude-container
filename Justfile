@@ -209,6 +209,44 @@ pi-safe name *PROMPT:
         docker exec -it {{prefix}}{{name}} pi --tools read
     fi
 
+# Log in to Codex with your ChatGPT account (device code — research flavor)
+codex-login name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    state=$(docker inspect -f '{{{{.State.Status}}}}' {{prefix}}{{name}} 2>/dev/null || true)
+    if [ "$state" != "running" ]; then
+        docker start {{prefix}}{{name}} > /dev/null
+    fi
+    docker exec -it {{prefix}}{{name}} codex login --device-auth
+
+# Run Codex in YOLO mode (auto-starts, optional prompt — research flavor)
+codex name *PROMPT:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    state=$(docker inspect -f '{{{{.State.Status}}}}' {{prefix}}{{name}} 2>/dev/null || true)
+    if [ "$state" != "running" ]; then
+        docker start {{prefix}}{{name}} > /dev/null
+    fi
+    if [ -n "{{PROMPT}}" ]; then
+        docker exec -it {{prefix}}{{name}} codex exec --dangerously-bypass-approvals-and-sandbox "{{PROMPT}}"
+    else
+        docker exec -it {{prefix}}{{name}} codex --dangerously-bypass-approvals-and-sandbox
+    fi
+
+# Run Codex in normal (approval-prompting) mode
+codex-safe name *PROMPT:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    state=$(docker inspect -f '{{{{.State.Status}}}}' {{prefix}}{{name}} 2>/dev/null || true)
+    if [ "$state" != "running" ]; then
+        docker start {{prefix}}{{name}} > /dev/null
+    fi
+    if [ -n "{{PROMPT}}" ]; then
+        docker exec -it {{prefix}}{{name}} codex exec "{{PROMPT}}"
+    else
+        docker exec -it {{prefix}}{{name}} codex
+    fi
+
 # Copy files from host to container
 cp-to name src dest:
     docker cp {{src}} {{prefix}}{{name}}:{{dest}}
