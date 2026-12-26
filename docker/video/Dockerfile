@@ -8,6 +8,11 @@ ARG BLENDER_SOURCE=auto
 COPY docker/common/install-blender.sh /tmp/install-blender.sh
 RUN bash /tmp/install-blender.sh && rm /tmp/install-blender.sh
 
+# ── ffmpeg ─────────────────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && ffmpeg -version
+
 USER coder
 
 # NOTE: DaVinci Resolve is intentionally NOT installed here.
