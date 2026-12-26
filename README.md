@@ -96,8 +96,9 @@ Game images use normal Claude prompts with `claude-safe`, not the shared
 permission bypass. The `claude` recipe explicitly skips prompts. Check .env:
 create forwards configured API keys and mounts projects/<name> read-write.
 Each project gets its own container and workspace; projects reuse the same image.
-Rebuilds affect future containers; do not destroy an existing one to update
-it without backing up any files and settings outside /workspace.
+Rebuilds affect future containers. Agent state survives destroy/create if the
+container was created with agent volumes (see How It Works). Back up anything
+else outside /workspace first.
 
 **DaVinci Resolve is intentionally not included anywhere.** It's a GUI-only, GPU-accelerated app distributed from a login-gated download with no scriptable or headless installer — it can't be meaningfully containerized this way. Keep Resolve on the host; use the `video` flavor for ffmpeg/Blender scripting and hand finished renders to Resolve on the host.
 
@@ -137,10 +138,11 @@ Both are available in every container. Use whichever fits your workflow:
 | `just rebuild` | Build the base image without cache (nuclear option) |
 | `just rebuild-base` | Refresh the base image's floating tools (just, uv, Pi, Claude Code CLI) |
 | `just rebuild-flavor <flavor>` | Refresh a flavor's floating tools too (rebuilds base first) |
+| `just rebuild-flavor-full <flavor>` | Rebuild a flavor and its parent without cache (also updates apt, R, Python) |
 | `just rebuild-all` | Refresh base + every flavor |
 | `just create <name> [flavor] [-- DOCKER_ARGS]` | Create container with bind-mounted project dir (flavor defaults to `base`) |
 | `just start/stop/restart <name>` | Container lifecycle |
-| `just login <name>` | Log in with Claude subscription (once per container) |
+| `just login <name>` | Log in with Claude subscription (once per project) |
 | `just shell <name>` | Open a bash shell (auto-starts) |
 | `just claude <name> [prompt]` | Run Claude in YOLO mode (auto-starts) |
 | `just claude-safe <name> [prompt]` | Run Claude with permission prompts |
@@ -148,7 +150,8 @@ Both are available in every container. Use whichever fits your workflow:
 | `just pi-safe <name> [prompt]` | Run Pi with restricted tools |
 | `just cp-to <name> <src> <dest>` | Copy files from host to container |
 | `just cp-from <name> <src> <dest>` | Copy files from container to host |
-| `just destroy <name>` | Remove container (project files kept) |
+| `just destroy <name>` | Remove container (project files and agent volumes kept) |
+| `just purge <name>` | Delete a destroyed project's agent logins, settings and history |
 | `just list` | Show all claude containers |
 | `just logs <name>` | Show container logs |
 | `just stats` | Resource usage for all containers |
@@ -219,7 +222,9 @@ ccr --recipes          # show all available recipes
 - **Colima** provides the Docker runtime (free, uses Apple Virtualization.framework)
 - Containers run `sleep infinity` and you `exec` into them
 - `/workspace` inside the container is bind-mounted to `projects/<name>/` on the host
-- **Subscription auth:** `just login <name>` runs `claude login` inside the container (once per container)
+- **Subscription auth:** `just login <name>` runs `claude login` inside the container (once per project)
+- **Agent state** (logins, settings, history) lives in the named volumes `claude-<name>-claude`, `-pi` and, for research, `-codex`. They survive `just destroy`; `just purge` deletes them, as does `colima delete`
+- Containers created before agent volumes were added keep that state inside the container: copy it out before destroying them (check with `docker inspect`)
 - **API key auth** (optional): set keys in `.env`; they're forwarded to containers only when present
 - **agent-sync** (optional): runs on the host, writes skills/extensions into the project dir; the container sees them via bind mount
 - `just destroy` removes the container but project files stay in `projects/`

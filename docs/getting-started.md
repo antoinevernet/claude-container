@@ -80,7 +80,7 @@ Claude Code normally asks your permission before doing anything significant — 
 
 There are two ways to use Claude Code:
 
-1. **Claude subscription** (Pro or Max plan at [claude.ai](https://claude.ai)) — You log in once per container with `just login <name>`. Claude Code usage is included in your subscription. This is the simplest option.
+1. **Claude subscription** (Pro or Max plan at [claude.ai](https://claude.ai)) — You log in once per project with `just login <name>`. Claude Code usage is included in your subscription. This is the simplest option.
 
 2. **API key** — You get a key from [console.anthropic.com](https://console.anthropic.com/) and put it in a `.env` file. Usage is billed per conversation. The key looks something like `sk-ant-abc123...`.
 
@@ -255,13 +255,13 @@ The container is created but not yet running (think of it as a powered-off compu
 
 ### Log in (subscription users only)
 
-If you use a Claude Pro or Max subscription, log in once per container:
+If you use a Claude Pro or Max subscription, log in once per project:
 
 ```bash
 just login my-first-project
 ```
 
-**What this does:** Runs `claude login` inside the container. It will display a URL — open that URL in your browser, sign in with your Claude account, and the container will be authenticated. You only need to do this once per container (it survives stop/start, but not destroy/create).
+**What this does:** Runs `claude login` inside the container. It will display a URL — open that URL in your browser, sign in with your Claude account, and the container will be authenticated. You only need to do this once per project: the login is kept in a Docker volume that survives stop/start and destroy/create.
 
 API key users can skip this step — your key was already configured via `.env`.
 
@@ -543,7 +543,11 @@ just restart my-project
 just destroy my-project
 ```
 
-This removes the container entirely. Any packages Claude installed, any configuration changes inside the container — gone. **But your project files in `projects/my-project/` are safe.** They live on your Mac, not inside the container.
+This removes the container entirely. Any packages Claude installed and any files saved outside `/workspace` — gone. Agent logins, settings and conversation history are kept in Docker volumes and reattached when you recreate the container. To delete those too, run `just purge my-project` afterwards.
+
+> **Older containers:** those created before agent volumes were added keep logins and history inside the container, so `destroy` deletes them. Copy them out first.
+
+**But your project files in `projects/my-project/` are safe.** They live on your Mac, not inside the container.
 
 You can recreate the container anytime:
 
@@ -802,11 +806,12 @@ Run any of these from the `claude-container` directory:
 | `just rebuild` | Rebuilds the base image from scratch (ignoring cache). Use if the image seems broken |
 | `just rebuild-base` | Refreshes the base image's floating tools (just, uv, Pi, Claude Code CLI) |
 | `just rebuild-flavor <flavor>` | Refreshes a flavor's floating tools too (rebuilds base first) |
+| `just rebuild-flavor-full <flavor>` | Rebuilds a flavor and its parent from scratch, including system packages, R and Python |
 | `just rebuild-all` | Refreshes base + every flavor |
 | `just create <name>` | Creates a new container (base flavor) and its project folder |
 | `just create <name> <flavor>` | Creates a container using a specific flavor (research, gamedev, video) |
 | `just create <name> <flavor> -- <args>` | Creates a flavored container with extra Docker options (ports, mounts, etc.) |
-| `just login <name>` | Log in with Claude subscription (once per container) |
+| `just login <name>` | Log in with Claude subscription (once per project) |
 | `just start <name>` | Starts a stopped container |
 | `just stop <name>` | Stops a running container (preserves state) |
 | `just restart <name>` | Restarts a container |
@@ -825,7 +830,8 @@ Run any of these from the `claude-container` directory:
 | `just sync-remove <name> <items>` | Remove agent-sync items from a project |
 | `just cp-to <name> <src> <dest>` | Copies a file from your Mac into the container |
 | `just cp-from <name> <src> <dest>` | Copies a file from the container to your Mac |
-| `just destroy <name>` | Deletes the container (project files are kept) |
+| `just destroy <name>` | Deletes the container (project files and agent volumes are kept) |
+| `just purge <name>` | Deletes a destroyed project's agent logins, settings and history |
 | `just list` | Shows all claude containers and their status |
 | `just logs <name>` | Shows the container's log output |
 | `just stats` | Shows CPU/memory usage for all running containers |

@@ -59,8 +59,8 @@ build-base flavor="base":
 build-flavor flavor: (build-base flavor) (_ssh-for flavor) (_build-child flavor)
 
 [private]
-_build-child flavor:
-    docker build {{if flavor == "research" { "--ssh default" } else if flavor == "gamedev" { "--build-arg GODOT_TEMPLATES" } else { "" }}} -t {{image}}-{{flavor}} -f docker/{{flavor}}/Dockerfile .
+_build-child flavor *BUILD_ARGS:
+    docker build {{BUILD_ARGS}} {{if flavor == "research" { "--ssh default" } else if flavor == "gamedev" { "--build-arg GODOT_TEMPLATES" } else { "" }}} -t {{image}}-{{flavor}} -f docker/{{flavor}}/Dockerfile .
 
 # Build both parent variants, then all three ordinary flavors.
 build-all: (_ssh-for "research") build-base (build-base "gamedev") _all-flavors
@@ -82,11 +82,20 @@ rebuild-base flavor="base":
 # Refresh the selected parent first. Do not --pull a local parent tag.
 rebuild-flavor flavor: (rebuild-base flavor) (_ssh-for flavor) (_build-child flavor)
 
+# Rebuild one flavor and its parent from scratch, including apt, R and Python.
+rebuild-flavor-full flavor: (_rebuild-parent-full flavor) (_ssh-for flavor) (_build-child flavor "--no-cache")
+
+[private]
+_rebuild-parent-full flavor:
+    docker build --pull --no-cache {{if flavor == "gamedev" { game_parent } else { regular_parent }}} -f docker/base/Dockerfile .
+
 # Refresh both parent variants and all flavors.
 rebuild-all: (_ssh-for "research") rebuild-base (rebuild-base "gamedev") _all-flavors
 
 # ── Container lifecycle ───────────────────────────────────────────
 
+# Agent logins, settings and history live in per-project named volumes, so they
+# survive destroy/create. CLAUDE_CONFIG_DIR keeps .claude.json in the volume too.
 # Create a new container with bind-mounted project dir.
 # flavor selects the image: base (default), research, gamedev, video.
 create name flavor="base" *DOCKER_ARGS:
@@ -101,13 +110,26 @@ create name flavor="base" *DOCKER_ARGS:
         exit 1
     fi
     mkdir -p "$(pwd)/projects/{{name}}"
+    if docker volume inspect {{prefix}}{{name}}-claude &>/dev/null; then
+        echo "Reusing saved agent state for {{name}} (to start fresh: just destroy {{name}}, then just purge {{name}})."
+    fi
+    codex_args=()
+    if [ "{{flavor}}" = "research" ]; then
+        codex_args=(-v "{{prefix}}{{name}}-codex:/home/coder/.codex")
+        # The image has no ~/.codex, so a new volume would be owned by root.
+        docker run --rm --user root "${codex_args[@]}" {{image}}-{{flavor}} chown coder:coder /home/coder/.codex
+    fi
     docker create \
         --name {{prefix}}{{name}} \
         --hostname {{name}} \
         ${ANTHROPIC_API_KEY:+-e ANTHROPIC_API_KEY} \
         ${GOOGLE_API_KEY:+-e GOOGLE_API_KEY} \
         ${OPENAI_API_KEY:+-e OPENAI_API_KEY} \
+        -e CLAUDE_CONFIG_DIR=/home/coder/.claude \
         -v "$(pwd)/projects/{{name}}:/workspace" \
+        -v "{{prefix}}{{name}}-claude:/home/coder/.claude" \
+        -v "{{prefix}}{{name}}-pi:/home/coder/.pi" \
+        ${codex_args[@]+"${codex_args[@]}"} \
         {{DOCKER_ARGS}} \
         {{image}}-{{flavor}} \
         sleep infinity
@@ -247,11 +269,29 @@ cp-to name src dest:
 cp-from name src dest:
     docker cp {{prefix}}{{name}}:{{src}} {{dest}}
 
-# Stop and remove a container (project files preserved on host)
+# Stop and remove a container (project files and agent volumes preserved)
 destroy name:
     -docker stop {{prefix}}{{name}} 2>/dev/null
     docker rm {{prefix}}{{name}}
     @echo "Container removed. Project files preserved in projects/{{name}}/"
+    @echo "Any agent volumes were kept; 'just purge {{name}}' deletes them."
+
+# Delete a destroyed project's agent logins, settings and history (not its files)
+[confirm("Permanently delete this project's agent logins, settings and history? [y/N]")]
+purge name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if docker container inspect {{prefix}}{{name}} &>/dev/null; then
+        echo "Container {{prefix}}{{name}} still exists. Run 'just destroy {{name}}' first." >&2
+        exit 1
+    fi
+    for agent in claude pi codex; do
+        volume="{{prefix}}{{name}}-$agent"
+        if docker volume inspect "$volume" &>/dev/null; then
+            docker volume rm "$volume"
+        fi
+    done
+    echo "Agent state removed. Project files preserved in projects/{{name}}/"
 
 # ── Info / diagnostics ────────────────────────────────────────────
 
