@@ -140,7 +140,7 @@ Both are available in every container. Use whichever fits your workflow:
 | `just rebuild-flavor <flavor>` | Refresh a flavor's floating tools too (rebuilds base first) |
 | `just rebuild-flavor-full <flavor>` | Rebuild a flavor and its parent without cache (also updates apt, R, Python) |
 | `just rebuild-all` | Refresh base + every flavor |
-| `just create <name> [flavor] [-- DOCKER_ARGS]` | Create container with bind-mounted project dir (flavor defaults to `base`) |
+| `just create <name> [flavor] [DOCKER_ARGS]` | Create container with bind-mounted project dir (flavor defaults to `base`) |
 | `just start/stop/restart <name>` | Container lifecycle |
 | `just login <name>` | Log in with Claude subscription (once per project) |
 | `just shell <name>` | Open a bash shell (auto-starts) |
@@ -183,10 +183,10 @@ just sync-restore my-project
 
 ## Extra Docker Options
 
-Pass additional mounts, ports, or env vars when creating a container:
+Pass additional mounts, ports, or env vars when creating a container. Name the flavor explicitly (`base` if you have no other) and put the options straight after it, with no `--` separator:
 
 ```bash
-just create my-project -- -p 8080:8080 -e SECRET=val --mount type=bind,src=/data,dst=/data
+just create my-project base -p 8080:8080 -e SECRET=val --mount type=bind,src=/data,dst=/data
 ```
 
 ## Using `ccr` From Anywhere

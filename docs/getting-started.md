@@ -601,10 +601,10 @@ just cp-from my-project /home/coder/.bashrc ./container-bashrc.txt
 
 > This section uses Docker syntax and is optional. Skip it if you're just getting started.
 
-If you have a large dataset somewhere else on your Mac that you don't want to copy, you can mount it as a second shared folder when creating the container. The `--` tells `just` that everything after it is extra options to pass to Docker:
+If you have a large dataset somewhere else on your Mac that you don't want to copy, you can mount it as a second shared folder when creating the container. Everything after the flavor is passed to Docker as extra options, so you must name the flavor here, even if it is just `base`:
 
 ```bash
-just create my-project -- -v /Users/you/datasets:/data:ro
+just create my-project base -v /Users/you/datasets:/data:ro
 ```
 
 Breaking down `-v /Users/you/datasets:/data:ro`:
@@ -810,7 +810,7 @@ Run any of these from the `claude-container` directory:
 | `just rebuild-all` | Refreshes base + every flavor |
 | `just create <name>` | Creates a new container (base flavor) and its project folder |
 | `just create <name> <flavor>` | Creates a container using a specific flavor (research, gamedev, video) |
-| `just create <name> <flavor> -- <args>` | Creates a flavored container with extra Docker options (ports, mounts, etc.) |
+| `just create <name> <flavor> <args>` | Creates a flavored container with extra Docker options (ports, mounts, etc.) |
 | `just login <name>` | Log in with Claude subscription (once per project) |
 | `just start <name>` | Starts a stopped container |
 | `just stop <name>` | Stops a running container (preserves state) |
