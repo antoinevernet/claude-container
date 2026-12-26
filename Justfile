@@ -27,7 +27,6 @@ colima-status:
 # Flavors (research, gamedev, video) FROM base and layer on project-type
 # specific tools. See docker/<flavor>/Dockerfile.
 
-flavors := "research gamedev video"
 
 # Read-only deploy key for the private explorer repo (corpex), cloned over
 # SSH during the research build. Its passphrase lives in the macOS Keychain.
@@ -47,51 +46,44 @@ _ssh-for flavor:
     fi
     ssh-add -t 15m --apple-use-keychain "{{deploy_key}}"
 
-# Build the base image
-build-base:
-    docker build -t {{image}}-base -f docker/base/Dockerfile .
+# Build the same Dockerfile with a separate parent tag for game tooling.
+# Do not retag the ordinary base when building a game.
+game_parent := "--build-arg DEBIAN_IMAGE=debian:trixie-slim --build-arg NODE_MAJOR=26 --build-arg DUCKDB_VERSION=1.4.5 -t " + image + "-gamedev-base"
+regular_parent := "-t " + image + "-base"
 
-# Build one flavor image (research, gamedev, video) — builds base first
-build-flavor flavor: build-base (_ssh-for flavor)
-    docker build --ssh default -t {{image}}-{{flavor}} -f docker/{{flavor}}/Dockerfile .
+# Build the ordinary base unless a flavor requires a different parent
+build-base flavor="base":
+    docker build {{if flavor == "gamedev" { game_parent } else { regular_parent }}} -f docker/base/Dockerfile .
 
-# Build base + every flavor
-build-all: build-base (_ssh-for "research")
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for f in {{flavors}}; do
-        docker build --ssh default -t {{image}}-$f -f docker/$f/Dockerfile .
-    done
+# Build one flavor using its local parent. Only research needs SSH.
+build-flavor flavor: (build-base flavor) (_ssh-for flavor) (_build-child flavor)
+
+[private]
+_build-child flavor:
+    docker build {{if flavor == "research" { "--ssh default" } else if flavor == "gamedev" { "--build-arg GODOT_TEMPLATES" } else { "" }}} -t {{image}}-{{flavor}} -f docker/{{flavor}}/Dockerfile .
+
+# Build both parent variants, then all three ordinary flavors.
+build-all: (_ssh-for "research") build-base (build-base "gamedev") _all-flavors
+
+[private]
+_all-flavors: (_build-child "research") (_build-child "gamedev") (_build-child "video")
 
 # Alias kept for backward compatibility — just builds the base image
 build: build-base
 
-# Rebuild the base image without cache (nuclear option — also redoes
-# apt/Node/DuckDB). For routine updates, prefer `rebuild-base`.
+# Rebuild the ordinary base image from scratch.
 rebuild:
-    docker build --no-cache -t {{image}}-base -f docker/base/Dockerfile .
+    docker build --pull --no-cache -t {{image}}-base -f docker/base/Dockerfile .
 
-# Refresh the base image's floating tools (just, uv, Pi, Claude Code CLI)
-# and re-pull the upstream debian:bookworm-slim image, without redoing
-# the slower apt/Node/DuckDB layers.
-rebuild-base:
-    docker build --pull --build-arg CACHEBUST=$(date +%s) -t {{image}}-base -f docker/base/Dockerfile .
+# Pull the Debian parent and refresh just, uv, Pi and Claude Code.
+rebuild-base flavor="base":
+    docker build --pull --build-arg CACHEBUST=$(date +%s) {{if flavor == "gamedev" { game_parent } else { regular_parent }}} -f docker/base/Dockerfile .
 
-# Refresh a flavor image (e.g. research's Codex CLI + corpex) by rebuilding
-# base first. No extra args needed here: the refreshed base image gets a
-# new digest, which invalidates Docker's cache for every layer in the
-# flavor build that comes after FROM, so its own floating installs
-# (and any pinned ones, harmlessly) re-run too.
-rebuild-flavor flavor: rebuild-base (_ssh-for flavor)
-    docker build --ssh default -t {{image}}-{{flavor}} -f docker/{{flavor}}/Dockerfile .
+# Refresh the selected parent first. Do not --pull a local parent tag.
+rebuild-flavor flavor: (rebuild-base flavor) (_ssh-for flavor) (_build-child flavor)
 
-# Refresh base + every flavor
-rebuild-all: rebuild-base (_ssh-for "research")
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for f in {{flavors}}; do
-        docker build --ssh default -t {{image}}-$f -f docker/$f/Dockerfile .
-    done
+# Refresh both parent variants and all flavors.
+rebuild-all: (_ssh-for "research") rebuild-base (rebuild-base "gamedev") _all-flavors
 
 # ── Container lifecycle ───────────────────────────────────────────
 
@@ -101,7 +93,7 @@ create name flavor="base" *DOCKER_ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     if docker inspect {{prefix}}{{name}} &>/dev/null; then
-        echo "Container {{prefix}}{{name}} already exists. Use 'just destroy {{name}}' first."
+        echo "Container {{prefix}}{{name}} already exists. Choose a different name or inspect it first."
         exit 1
     fi
     if ! docker image inspect {{image}}-{{flavor}} &>/dev/null; then
@@ -151,7 +143,7 @@ login name:
     if [ "$state" != "running" ]; then
         docker start {{prefix}}{{name}} > /dev/null
     fi
-    docker exec -it {{prefix}}{{name}} claude login
+    docker exec -it {{prefix}}{{name}} claude auth login
 
 # Run Claude in YOLO mode (auto-starts, optional prompt)
 claude name *PROMPT:

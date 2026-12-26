@@ -47,7 +47,7 @@ Base image: git, python3, uv, Node.js 22, R, DuckDB, just, build-essential, Clau
 |--------|------|------------|
 | `base` (default) | nothing extra | `docker/base/Dockerfile` |
 | `research` | OpenAI Codex CLI, corpex (private) | `docker/research/Dockerfile` |
-| `gamedev` | Godot, Blender (CLI/scripting) | `docker/gamedev/Dockerfile` |
+| `gamedev` | Godot 4.8, Blender 4.3.x (CLI/scripting) | `docker/gamedev/Dockerfile` |
 | `video` | Blender, ffmpeg | `docker/video/Dockerfile` |
 
 ```bash
@@ -67,31 +67,52 @@ just create my-edit video
 
 **research** needs SSH agent forwarding at build time, since corpex is cloned from a private repo (`antoinevernet/explorer`) — `build-flavor`/`build-all` already pass `--ssh default`, so just make sure your key is loaded (`ssh-add -l`) before building.
 
-**gamedev/video** install Godot and Blender as CLI/scriptable binaries only (`godot --headless --export-release`, `blender -b file.blend -f 1`). Neither has a GUI available — that needs a display (X11/VNC) forwarded into the container, which this setup doesn't provide.
+**gamedev** uses the shared base Dockerfile with Debian 13 (Trixie), Node.js 26
+and DuckDB 1.4.5. Its intermediate tag is `claude-container-gamedev-base`; the
+ordinary base, research and video keep their existing version defaults. Both
+ARM64 and amd64 use Debian Blender (4.3.x) and standard Godot 4.8 (not .NET).
+Use the same editor version on the Mac. Only gamedev includes Godot; video
+adds ffmpeg. These are headless tools, not a desktop.
+
+```bash
+just build-flavor gamedev
+just create my-game gamedev
+just login my-game          # subscription only
+just claude-safe my-game
+```
+
+For exports, use `GODOT_TEMPLATES=yes just build-flavor gamedev` instead
+before creating a container. This includes the large matching standard export
+templates. Project presets, platform SDKs and signing are separate. Use
+`GODOT_TEMPLATES=yes` on subsequent builds too if you want to keep them.
+For headless version checks without mounting project files:
+
+```bash
+docker run --rm claude-container-gamedev godot --headless --version
+docker run --rm claude-container-gamedev blender --version
+```
+
+Game images use normal Claude prompts with `claude-safe`, not the shared
+permission bypass. The `claude` recipe explicitly skips prompts. Check .env:
+create forwards configured API keys and mounts projects/<name> read-write.
+Each project gets its own container and workspace; projects reuse the same image.
+Rebuilds affect future containers; do not destroy an existing one to update
+it without backing up any files and settings outside /workspace.
 
 **DaVinci Resolve is intentionally not included anywhere.** It's a GUI-only, GPU-accelerated app distributed from a login-gated download with no scriptable or headless installer — it can't be meaningfully containerized this way. Keep Resolve on the host; use the `video` flavor for ffmpeg/Blender scripting and hand finished renders to Resolve on the host.
 
 ## Keeping Images Up to Date
 
-Pinned tools (DuckDB, Godot, Blender) only change when you bump their `ARG ..._VERSION` in the relevant Dockerfile and rebuild. Everything else that installs "latest" with no pin — `just`, `uv`, Pi, Claude Code CLI in the base image; Codex CLI and corpex in `research` — gets silently frozen by Docker's layer cache the first time it's built, and a plain `just build`/`just build-flavor` won't refresh it.
-
-```bash
-# Refresh the base image's floating tools + re-pull debian:bookworm-slim
-just rebuild-base
-
-# Refresh a flavor's floating tools too (rebuilds base first)
-just rebuild-flavor research
-
-# Refresh base + every flavor
-just rebuild-all
-
-# Nuclear option: redo everything, including apt/Node/DuckDB layers
-just rebuild
-```
-
-`rebuild-base`/`rebuild-flavor`/`rebuild-all` are the ones to reach for day to day — they force a fresh fetch of just the floating tools (via a changing `CACHEBUST` build arg) without re-running the slow apt/Node/DuckDB layers, so they're fast enough to run often. `rebuild-flavor` only needs to rebuild base + pass no extra flags for the flavor itself — rebuilding base gives it a new image digest, which invalidates Docker's cache for every later layer in the flavor build automatically, so Codex CLI/corpex refetch too.
-
-Rebuilding doesn't touch containers you already created — `just login`/auth and anything installed inside a running container survive until you `destroy` + `create` it again on the new image. A reasonable cadence: run `just rebuild-flavor <flavor>` before starting a new piece of work, or weekly if you're using a container daily.
+- build-base / build-flavor: normal Docker cache. Network changes alone do not refresh RUN.
+- rebuild-base: pull Debian and change CACHEBUST before just, Pi, uv and Claude.
+  Earlier apt and Node layers can still be reused if the parent is unchanged.
+- rebuild-flavor / rebuild-all: refresh the relevant parent(s) and rebuild the selected flavors;
+  only research needs SSH. build-all and rebuild-all still require the private repo.
+- rebuild: pull and skip cache for the ordinary base only. Pinned versions stay pinned.
+- For new DuckDB and Godot pins, update the checksum files too. Debian Blender
+  follows the suite: Bookworm ARM64 has 3.4.x, Trixie has 4.3.x. The video
+  amd64 upstream Blender archive remains 4.2.3. Check file compatibility.
+- Rebuilding a tag does not upgrade existing containers. Neither does restarting.
 
 ## Claude Code vs Pi
 

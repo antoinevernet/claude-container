@@ -394,6 +394,7 @@ The base image (`docker/base/Dockerfile`) has the common toolset: Python, Node, 
 ```bash
 # Build one flavor (builds the base image first automatically)
 just build-flavor research
+just build-flavor gamedev    # no private deploy key required
 
 # Or build the base image plus every flavor at once
 just build-all
@@ -418,11 +419,16 @@ The flavor name is the second argument; omit it (or pass `base`) to get the plai
 
 ### What you don't get
 
-`gamedev` and `video` install Godot and Blender as command-line/scriptable binaries only (e.g. `godot --headless --export-release`, `blender -b file.blend -f 1`) — there's no display forwarded into the container, so you can't open their GUIs from inside it. **DaVinci Resolve is not included at all**: it's a GUI-only, GPU-accelerated app with a login-gated download and no scriptable installer, so it genuinely can't be containerized this way. Run Resolve on your Mac as usual, and use the `video` container for scripted ffmpeg/Blender work that feeds into it.
+`gamedev` includes standard Godot 4.8 and Blender 4.3.x. Its parent uses the
+same base Dockerfile with Debian Trixie, Node.js 26 and DuckDB 1.4.5. Other
+flavors retain their original base versions. Use
+`GODOT_TEMPLATES=yes just build-flavor gamedev` for optional export templates.
+Only `gamedev` has Godot. Both `gamedev` and `video` support headless Blender;
+use a host editor for the GUI. **DaVinci Resolve is not included at all**: it's a GUI-only, GPU-accelerated app with a login-gated download and no scriptable installer, so it genuinely can't be containerized this way. Run Resolve on your Mac as usual, and use the `video` container for scripted ffmpeg/Blender work that feeds into it.
 
 ### Keeping flavor tools up to date
 
-Version-pinned tools (DuckDB, Godot, Blender) only change when someone bumps their version number in the Dockerfile and rebuilds — they won't silently drift. But things like Claude Code CLI, Pi, Codex CLI, and corpex are installed as "whatever is latest right now," and Docker's build cache means a plain `just build-flavor research` **won't** actually re-fetch latest once it's built once — it just reuses what was fetched the first time.
+Version-pinned tools (DuckDB, Godot and the upstream Blender archive) only change when someone bumps their version number in the Dockerfile and rebuilds — they won't silently drift. Debian Blender follows the distribution. But things like Claude Code CLI, Pi, Codex CLI, and corpex are installed as "whatever is latest right now," and Docker's build cache means a plain `just build-flavor research` **won't** actually re-fetch latest once it's built once — it just reuses what was fetched the first time.
 
 To force a real refresh:
 

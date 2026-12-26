@@ -4,12 +4,9 @@ FROM ${BASE_IMAGE}
 USER root
 
 # ── Blender (CLI/scripting, see docker/common/install-blender.sh) ─
+ARG BLENDER_SOURCE=auto
 COPY docker/common/install-blender.sh /tmp/install-blender.sh
-RUN chmod +x /tmp/install-blender.sh && /tmp/install-blender.sh && rm /tmp/install-blender.sh
-
-# ── ffmpeg ─────────────────────────────────────────────────────────
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+RUN bash /tmp/install-blender.sh && rm /tmp/install-blender.sh
 
 USER coder
 
